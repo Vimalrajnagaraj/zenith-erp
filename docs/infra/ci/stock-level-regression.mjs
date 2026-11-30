@@ -96,6 +96,10 @@ if (process.env.STOCK_LEVEL_FIXTURE === '1') {
   }
   const nameCase = await page('?facilityId=SLFIX_A&productName=STOCK%20TEST%20MULTI-BATCH');
   assert.equal((rows(nameCase).match(/Stock test multi-batch/g) || []).length, 2, 'Product names match in either case');
+  const caseSensitive = await page('?facilityId=SLFIX_A&pseudoId=slfix-001&pseudoId_ic=N');
+  assert(!rows(caseSensitive).includes('Stock test multi-batch'), 'Explicit case-sensitive SKU search is honored');
+  const blankSku = await page('?facilityId=SLFIX_A&pseudoId=%20%20');
+  assert.equal((rows(blankSku).match(/Stock test /g) || []).length, (rows(a).match(/Stock test /g) || []).length, 'Whitespace-only SKU does not filter the list');
   const partial = await page('?facilityId=SLFIX_A&pseudoId=SLFIX&pseudoId_op=contains');
   assert(rows(partial).includes('Stock test zero') && rows(partial).includes('Stock test multi-batch'), 'Partial SKU search is an explicit option');
   const noWarehouse = await page('?facilityId=&pseudoId=SLFIX-003&pageSize=20');
