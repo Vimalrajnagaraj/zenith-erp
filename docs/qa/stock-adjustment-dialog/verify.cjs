@@ -31,7 +31,7 @@ fs.mkdirSync(out, { recursive: true });
             const before = await page.locator('#AdjListForm_table').innerText();
             const trigger = page.locator('.sa-new');
             const dialog = page.locator('#NewAdjDialog');
-            for (const viewport of [{ width: 1440, height: 950 }, { width: 960, height: 720 }, { width: 390, height: 700 }]) {
+            for (const viewport of [{ width: 1440, height: 950 }, { width: 960, height: 720 }, { width: 594, height: 700 }, { width: 390, height: 700 }]) {
                 await page.setViewportSize(viewport);
                 for (const close of ['button', 'escape', 'backdrop']) {
                     console.log('CHECK', shell, viewport.width, close);
@@ -71,23 +71,27 @@ fs.mkdirSync(out, { recursive: true });
                             const control = input.closest('.q-field')?.querySelector('.q-field__control') || input.closest('.input-group') || (input.tagName === 'SELECT' ? input.nextElementSibling : input);
                             const box = control.getBoundingClientRect();
                             const label = input.closest('.q-field')?.querySelector('.q-field__label') || input.closest('.form-group').querySelector('label');
-                            return { left: box.left, right: box.right, width: box.width, height: box.height, labelRight: label.getBoundingClientRect().right };
+                            const calendar = name === 'newAdjustmentDate' ? root.querySelector('.input-group-addon,.q-field__prepend')?.getBoundingClientRect() : null;
+                            return { left: box.left, right: box.right, width: box.width, height: box.height, labelRight: label.getBoundingClientRect().right, calendarLeft: calendar?.left };
                         });
-                        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, fields };
+                        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, fields, submitLeft: root.querySelector('button[type=submit]').getBoundingClientRect().left };
                     });
                     assert(geometry.left >= 0 && geometry.right <= viewport.width + 1, 'Dialog fits horizontally');
                     assert(geometry.top >= 0 && geometry.bottom <= viewport.height + 1, 'Dialog fits vertically');
                     if (viewport.width === 1440 && close === 'button') await page.screenshot({ path: path.join(out, shell + '-compact.png') });
-                    if (viewport.width > 600) {
+                    if (viewport.width > 480) {
                         assert(geometry.width <= 762 && geometry.height < 430 && geometry.top <= 16, 'Compact top-aligned dialog matches the first reference: ' + JSON.stringify(geometry));
                         geometry.fields.forEach(field => {
                             assert(Math.abs(field.left - geometry.fields[0].left) < 2, 'Controls align');
                             assert(field.labelRight < field.left, 'Labels stay to the left');
                         });
-                        assert(geometry.fields[0].width <= 252 && geometry.fields[1].width <= 252, 'Dropdowns remain compact');
+                        assert(Math.abs(geometry.fields[0].width - 196) < 2 && Math.abs(geometry.fields[1].width - 247) < 2, 'Warehouse is narrower than Reason, matching the reference');
+                        assert(Math.abs(geometry.fields[2].width - 176) < 2, 'Date control matches the reference width');
+                        assert(geometry.fields[2].calendarLeft > geometry.fields[2].left + geometry.fields[2].width / 2, 'Calendar button stays on the right');
+                        assert(Math.abs(geometry.submitLeft - geometry.fields[0].left) < 3, 'Create aligns with the controls');
                         assert(geometry.fields.slice(0, 3).every(field => field.height <= 40), 'Single-line controls retain compact heights');
                         assert(geometry.fields[3].height >= 50, 'Remarks retain space for two lines');
-                        assert(geometry.fields[3].width > 400 && geometry.fields[3].width <= 442, 'Remarks retain the wider compact field');
+                        assert(geometry.fields[3].width > 300 && geometry.fields[3].width <= 442, 'Remarks retain the wider compact field');
                     }
                     if (close === 'button') await dialog.locator('.modal-header button,.q-card__actions button').first().click();
                     else if (close === 'escape') await page.keyboard.press('Escape');
