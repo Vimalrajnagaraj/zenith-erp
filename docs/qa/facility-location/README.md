@@ -39,6 +39,8 @@ java '-Dh2.bindAddress=127.0.0.1' -cp "$rt/WEB-INF/classes;$rt/WEB-INF/lib/*;$rt
 
 The official GST Council [jurisdiction table](https://gstcouncil.gov.in/sites/default/files/2024-02/revenue-collection_feb_2021.pdf) includes 97 (Other Territory) and 99 (Centre Jurisdiction). Seed data includes these entries; the two validators also accept them on existing installations before seed data is reloaded.
 
+Code 97 uses the Union Territory classification: the [UTGST Act](https://www.indiacode.nic.in/bitstream/123456789/2252/1/A2017_14.pdf) includes Other Territory. The existing calculator consumes this flag; no tax algorithm or issued document is changed.
+
 ### Facility writer audit
 
 | Writer | Compatibility |
