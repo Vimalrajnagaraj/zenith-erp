@@ -89,7 +89,7 @@ async function paste(control,text) {
   const reset=await post('EditFacility/updateFacility',{facilityId:id,countryGeoId:'IND',gstStateCode:'',facilityGstin:'',postalCode:''});
   assert(!reset.errors?.length && !reset.validationErrors?.length,summary(reset));
   const unchanged=await rows();
-  for(const patch of [{facilityGstin:'123'},{gstStateCode:'99'},{gstStateCode:'29',facilityGstin:gstin.slice(0,-1)+'X'},{gstStateCode:'27',facilityGstin:gstin},{postalCode:'123'},{postalCode:'012345'},{postalCode:'12A456'},{postalCode:'1234567'}]) {
+  for(const patch of [{facilityGstin:'123'},{gstStateCode:'98'},{gstStateCode:'29',facilityGstin:gstin.slice(0,-1)+'X'},{gstStateCode:'27',facilityGstin:gstin},{postalCode:'123'},{postalCode:'012345'},{postalCode:'12A456'},{postalCode:'1234567'}]) {
    const body=await post('EditFacility/updateFacility',{facilityId:id,...patch});
    rejected(body,patch.facilityGstin?'facilityGstin':patch.gstStateCode?'gstStateCode':'postalCode');
    assert.deepEqual(await rows(),unchanged,'Rejected edit leaves every location field unchanged');

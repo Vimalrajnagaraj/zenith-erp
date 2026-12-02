@@ -13,6 +13,10 @@
             validatedForms.add(form);
             var country = document.getElementById('facility-location-country');
             var indianPin = form.id === 'CreateFacilityForm' || !country || country.dataset.indianPin !== 'false';
+            var creating = form.id === 'CreateFacilityForm', original = {};
+            function normalized(name) { var text=fields[name].value.trim(); return name==='facilityGstin'?text.toUpperCase():text; }
+            Object.keys(fields).forEach(function(name) { original[name]=normalized(name); });
+            function changed(name) { return creating || normalized(name)!==original[name]; }
             Object.keys(fields).forEach(function(name) {
                 var input = fields[name], error = document.createElement('p');
                 error.id = input.id+'-location-error'; error.className = 'wf-location-error'; error.hidden = true; error.setAttribute('role','alert');
@@ -23,19 +27,23 @@
             function validate() {
                 var gstin = fields.facilityGstin.value.trim().toUpperCase(), state = fields.gstStateCode.value.trim(), pin = fields.postalCode.value.trim();
                 var messages = {gstStateCode:'',facilityGstin:'',postalCode:''};
-                if (state && !/^[0-9]{2}$/.test(state)) messages.gstStateCode = 'Enter a two-digit GST State Code (India).';
-                if (gstin) {
-                    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) messages.facilityGstin = 'Enter a valid 15-character GSTIN, or leave it blank.';
+                if (changed('gstStateCode') && state && !/^(0[1-9]|1[0-9]|2[0-7]|29|3[0-8]|97|99)$/.test(state)) messages.gstStateCode = 'Enter a valid two-digit GST State Code (India).';
+                if (gstin && (changed('facilityGstin') || changed('gstStateCode'))) {
+                    var gstinError='';
+                    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) gstinError = 'Enter a valid 15-character GSTIN, or leave it blank.';
                     else {
                         var alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', sum = 0, factor = 2;
                         for (var i=13;i>=0;i--) { var value=alphabet.indexOf(gstin[i])*factor; sum+=Math.floor(value/36)+value%36; factor=factor===2?1:2; }
-                        if (gstin[14] !== alphabet[(36-sum%36)%36]) messages.facilityGstin = 'GSTIN checksum is invalid.';
-                        else if (gstin.slice(0,2) !== state) messages.facilityGstin = 'Facility GSTIN must match the GST State Code (India).';
+                        if (gstin[14] !== alphabet[(36-sum%36)%36]) gstinError = 'GSTIN checksum is invalid.';
+                        else if (state && gstin.slice(0,2) !== state) messages.facilityGstin = 'Facility GSTIN must match the GST State Code (India).';
+                        else if (!state) { fields.gstStateCode.value=gstin.slice(0,2); fields.gstStateCode.dispatchEvent(new Event('input',{bubbles:true})); }
                     }
+                    if (changed('facilityGstin') && gstinError) messages.facilityGstin=gstinError;
                 }
-                if (indianPin && pin && !/^[1-9][0-9]{5}$/.test(pin)) messages.postalCode = 'Pincode must contain exactly 6 digits and cannot start with 0.';
+                if (changed('postalCode') && indianPin && pin && !/^[1-9][0-9]{5}$/.test(pin)) messages.postalCode = 'Pincode must contain exactly 6 digits and cannot start with 0.';
                 Object.keys(fields).forEach(function(name) {
                     var limit = name === 'facilityGstin' ? 15 : name === 'postalCode' ? indianPin ? 6 : 60 : 2;
+                    if (!changed(name)) limit=Math.max(limit,fields[name].value.length);
                     if (fields[name].maxLength !== limit) fields[name].maxLength = limit;
                     if ((name === 'gstStateCode' || name === 'postalCode' && indianPin) && fields[name].inputMode !== 'numeric') fields[name].inputMode = 'numeric';
                     if (!(fields[name].getAttribute('aria-describedby') || '').includes(errors[name].id)) fields[name].setAttribute('aria-describedby',((fields[name].getAttribute('aria-describedby') || '')+' '+errors[name].id).trim());
