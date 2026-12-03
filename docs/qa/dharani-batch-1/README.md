@@ -16,6 +16,10 @@ New serial-tracked products reject positive Opening Stock before any product, ba
 
 Run `check-create-guards.groovy` from the repository root with the runtime's Groovy and groovy-xml jars. It exercises the actual transition's validation script and pre-write guards without database writes, including fractional opening stock, service products, invalid options and unchanged defaults.
 
+The compiled create transition also passed eight rollback-only checks on the isolated local QA database: positive/fractional serial opening stock and serial Service products reject before writes; physical/digital serial products with zero/blank stock and ordinary product creation still succeed. Product, barcode and asset counts are unchanged after each rollback. Both localhost shells show the serial-opening-stock error; Quasar also shows the Service-type rejection. No new preview records were retained.
+
+The first follow-up CI run reached an unrelated CRM filter click during Quasar hydration. Its regression driver now re-resolves a visible, stable control with Puppeteer's locator instead of clicking a saved element handle. The filter, export and isolation assertions are unchanged.
+
 Fixture audit: `Fixture.java` and `verify.cjs` contain only explicit synthetic POS_QA_A/POS_QA_B and DH1 identifiers. Passwords and usernames are required environment inputs; no credentials are embedded. Database work is offline, checks the existing QA organizations, and scopes updates/cleanup to captured synthetic records. These opt-in scripts are not application startup or production fixtures.
 
 ## Local verification — 2 December 2026
