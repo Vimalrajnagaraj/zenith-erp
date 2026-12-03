@@ -28,9 +28,9 @@
   const code=form.elements.namedItem('pseudoId');
   if(code){
    code.value=code.value.trim();
-   const unchanged=form.dataset.peSave!=='create'&&code.value===code.defaultValue;
-   const valid=!code.value||unchanged||(code.value.length<=100&&/^[A-Za-z0-9](?:[A-Za-z0-9._\/-]*[A-Za-z0-9])?$/.test(code.value));
-   code.setCustomValidity(valid?'':'Use up to 100 letters, digits, dots, hyphens, underscores or slashes. Start and end with a letter or digit.');
+   const unchanged=form.dataset.peSave!=='create'&&code.value===code.defaultValue.trim();
+   const valid=!code.value||unchanged||(code.value.length<=100&&!/[\u0000-\u001f\u007f-\u009f]/.test(code.value)&&!code.value.endsWith(','));
+   code.setCustomValidity(valid?'':'Use up to 100 printable characters. Item Code cannot end with a comma.');
    if(!code.reportValidity())return;
   }
   const busyTarget=form.closest('#productEditor')||form;

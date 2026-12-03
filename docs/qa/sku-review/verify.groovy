@@ -51,6 +51,18 @@ try {
     check(!ec.message.hasError() && barcode?.barcodeId!=null && product(barcodeId).pseudoId=='SKU REVIEW B +#','authorized primary Code128 assignment updates SKU')
     call('update#mantle.product.Product',[productId:pos.productId,pseudoId:'SKU REVIEW +#',description:'Review check'])
     check(!ec.message.hasError() && product(pos.productId).description=='Review check','unchanged printable legacy code permits unrelated edits')
+    ['BOURNVITA 500G','#A1','A+B/#'].each { code ->
+        call('zenith.inventory.InventoryServices.validate#ProductSku',[ownerPartyId:org,pseudoId:code,strictFormat:true],true)
+        check(!ec.message.hasError(),'editor accepts printable code '+code)
+    }
+    def legacy=create('PADDED_LEGACY','SKU LEGACY,')
+    boolean legacyTx=ec.transaction.begin(null)
+    try {
+        def row=product(legacy); row.pseudoId='  SKU LEGACY,  '; row.update()
+        ec.transaction.commit(legacyTx)
+    } catch(Throwable error) {ec.transaction.rollback(legacyTx,'Legacy fixture failed',error);throw error}
+    call('zenith.inventory.InventoryServices.validate#ProductSku',[productId:legacy,pseudoId:'SKU LEGACY,',strictFormat:true],true)
+    check(!ec.message.hasError(),'trimmed unchanged legacy code permits unrelated editor saves')
     ['SKU-REVIEW-BAD,','X'*101].each { code ->
         call('zenith.inventory.InventoryServices.validate#ProductSku',[ownerPartyId:org,pseudoId:code,strictFormat:true],true)
         check(ec.message.hasError(),'editor rejects malformed or overlong new item code')
@@ -61,9 +73,12 @@ try {
         check(ec.message.hasError(),'shared writer rejects control characters or overlong code')
         ec.message.clearErrors()
     }
-    call('create#mantle.product.Product',[ownerPartyId:org,productTypeEnumId:'PtAsset',productName:prefix+'REJECTED',pseudoId:'sku review +#'],true)
-    check(ec.message.hasError(),'case-insensitive duplicate is rejected within organization')
-    ec.message.clearErrors()
+    int messageCount=ec.message.messages.size()
+    def duplicate=create('CASE_DUPLICATE','sku review +#')
+    check(ec.message.messages.size()>messageCount && product(duplicate).pseudoId=='sku review +#','case-insensitive duplicate warns and saves through shared create')
+    messageCount=ec.message.messages.size()
+    call('update#mantle.product.Product',[productId:duplicate,pseudoId:'Sku Review +#'],true)
+    check(!ec.message.hasError() && ec.message.messages.size()>messageCount && product(duplicate).pseudoId=='Sku Review +#','shared update warns without blocking a case-only duplicate')
     create('FOREIGN','SKU REVIEW +#',foreign)
     check(ec.entity.find('mantle.product.Product').condition('productName',prefix+'REJECTED').disableAuthz().count()==0,'rejected products were not stored')
 } finally {
