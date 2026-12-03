@@ -10,6 +10,14 @@ Selected from the end of the folder's ascending name list, in this order:
 
 Only the shared creation template and its create transition change application behavior. Existing edit, serial registration, transfer, tenant/write guards, stock ledger and GST services are reused. No schema, tax calculation, deployment or production configuration changes.
 
+## Review follow-up — 3 December 2026
+
+New serial-tracked products reject positive Opening Stock before any product, barcode or asset write; receive those units with serial identities instead. Serial tracking also rejects Service products, matching serial registration's existing physical/digital restriction. Zero/blank opening stock and ordinary non-serial product creation remain available.
+
+Run `check-create-guards.groovy` from the repository root with the runtime's Groovy and groovy-xml jars. It exercises the actual transition's validation script and pre-write guards without database writes, including fractional opening stock, service products, invalid options and unchanged defaults.
+
+Fixture audit: `Fixture.java` and `verify.cjs` contain only explicit synthetic POS_QA_A/POS_QA_B and DH1 identifiers. Passwords and usernames are required environment inputs; no credentials are embedded. Database work is offline, checks the existing QA organizations, and scopes updates/cleanup to captured synthetic records. These opt-in scripts are not application startup or production fixtures.
+
 ## Local verification — 2 December 2026
 
 - Browser-created products on native and Quasar shells: serial Yes, default No, and batch Yes; settings survive reload. Invalid serial setting is rejected without creating a product.
