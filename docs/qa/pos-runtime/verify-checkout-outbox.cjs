@@ -97,8 +97,11 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
    await page.locator('.nb-modes__btn').click();
    await page.locator('[data-pos-layout="'+layout+'"]').click();
    await page.evaluate(()=>window._posRefreshCart());
-   if(literalName) check(label+' renders the product name as text in the cart',
-    (await page.locator('.pos-cart').innerText()).includes(literalName)&&await page.locator('.pos-cart b').count()===0);
+   if(literalName) {
+    await page.waitForFunction(name=>document.querySelector('.pos-cart')?.textContent.includes(name),literalName);
+    check(label+' renders the product name as text in the cart',
+     (await page.locator('.pos-cart').innerText()).includes(literalName)&&await page.locator('.pos-cart b').count()===0);
+   }
    allowedToSync = false;
    let finish;
    const intercepted = new Promise(resolve=>{finish=resolve;});
