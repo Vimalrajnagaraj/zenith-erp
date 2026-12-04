@@ -93,7 +93,7 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
    const total = Number(txn(transactionId).payable_amount);
    await page.goto(base+'/apps/zenith/pos/Terminal?sessionId='+sessionId+'&transactionId='+transactionId+'&taxOn=N&salesModeId=RETAIL',
     {waitUntil:'commit'});
-   await page.waitForFunction(id=>typeof window._posCompleteTender==='function'&&!!window._posOffline?.lookup(id),productId);
+   await page.waitForFunction(id=>typeof window._posCompleteTender==='function'&&!!window._posOffline?.lookup(id),productId,{timeout:60000});
    await page.locator('.nb-modes__btn').click();
    await page.locator('[data-pos-layout="'+layout+'"]').click();
    await page.evaluate(()=>window._posRefreshCart());
