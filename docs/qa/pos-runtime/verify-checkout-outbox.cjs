@@ -9,44 +9,50 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
  await post('PosTerminals','createTerminal',{terminalId,terminalName:'Disposable checkout outbox',
   facilityId:'POS_QA_A_FAC',organizationPartyId:'POS_QA_A',stateCode:'33',isActive:'Y'});
  const {sessionId} = await invoke('open',{terminalId,openingCash:'0'});
- const context = await a.c.browser().newContext({viewport:{width:1366,height:768}});
- const auth = await context.request.get(base+'/apps/zenith/pos/Dashboard',
-  {headers:{Authorization:'Basic '+Buffer.from('pos.qa:moqui').toString('base64')}});
- check('the outbox test uses its own authenticated browser',auth.ok()&&!auth.url().includes('/Login'));
- const page = await context.newPage();
+ let context,page;
  const errors = [];
- page.on('pageerror',error=>errors.push(error.message));
  let interaction;
  let allowedToSync = false;
- await page.route('**/Terminal/syncOfflineTransactions',route=>allowedToSync?route.continue():route.abort('internetdisconnected'));
- await page.route(checkoutUrl,async route=>{
-  const job = interaction;
-  if(!job) return route.continue();
-  try {
-   const params = new URLSearchParams(route.request().postData());
-   const staged = await page.evaluate(id=>window._posOffline.getQueue().then(sales=>sales.find(sale=>sale.checkoutAttemptId===id)),
-    params.get('checkoutAttemptId'));
-   if (job.rejectedAuth) {
-    await route.fulfill({status:401,json:{success:false,error:'Sign in again'}});
-    job.done({params,staged});
-    return;
+ // Each case seeds a separate server cart. Keep its device state isolated from
+ // earlier completed cases, while retaining storage through its own recovery.
+ async function openCheckoutContext() {
+  if(context) await context.close();
+  context = await a.c.browser().newContext({viewport:{width:1366,height:768}});
+  const auth = await context.request.get(base+'/apps/zenith/pos/Dashboard',
+   {headers:{Authorization:'Basic '+Buffer.from('pos.qa:moqui').toString('base64')}});
+  check('the outbox test uses its own authenticated browser',auth.ok()&&!auth.url().includes('/Login'));
+  page = await context.newPage();
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/Terminal/syncOfflineTransactions',route=>allowedToSync?route.continue():route.abort('internetdisconnected'));
+  await page.route(checkoutUrl,async route=>{
+   const job = interaction;
+   if(!job) return route.continue();
+   try {
+    const params = new URLSearchParams(route.request().postData());
+    const staged = await page.evaluate(id=>window._posOffline.getQueue().then(sales=>sales.find(sale=>sale.checkoutAttemptId===id)),
+     params.get('checkoutAttemptId'));
+    if (job.rejectedAuth) {
+     await route.fulfill({status:401,json:{success:false,error:'Sign in again'}});
+     job.done({params,staged});
+     return;
+    }
+    let committed;
+    if (job.acceptedRemotely) {
+     const response = await route.fetch();
+     committed = {status:response.status(),body:await response.json()};
+    }
+    await page.evaluate(()=>{
+     Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+     window.dispatchEvent(new Event('offline'));
+    });
+    await route.abort('internetdisconnected');
+    job.done({params,staged,committed});
+   } catch(error) {
+    await route.abort().catch(()=>{});
+    job.done({error});
    }
-   let committed;
-   if (job.acceptedRemotely) {
-    const response = await route.fetch();
-    committed = {status:response.status(),body:await response.json()};
-   }
-   await page.evaluate(()=>{
-    Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
-    window.dispatchEvent(new Event('offline'));
-   });
-   await route.abort('internetdisconnected');
-   job.done({params,staged,committed});
-  } catch(error) {
-   await route.abort().catch(()=>{});
-   job.done({error});
-  }
- });
+  });
+ }
 
  const txn = id=>q(`SELECT status_id,transaction_number,checkout_attempt_id,payable_amount,paid_amount,change_amount,is_credit,credit_days
   FROM pos_transaction WHERE transaction_id='${id}'`)[0];
@@ -85,6 +91,7 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
 
  try {
   for(const {method,index,acceptedRemotely=false,rejectedAuth=false} of scenarios) {
+   await openCheckoutContext();
    const layout = (index + Number(acceptedRemotely)) % 2 ? 'advanced' : 'normal';
    const label = `${method} ${layout} ${rejectedAuth?'sign-in expired':acceptedRemotely?'lost receipt response':'lost before reaching server'}`;
    const before = completed().length;
@@ -201,10 +208,10 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
   }
   check('checkout outbox browser had no uncaught errors',errors.length===0,{errors});
  } catch(error) {
-  if(out) await page.screenshot({path:path.join(out,'checkout-outbox-failure.png'),fullPage:true});
+  if(out&&page) await page.screenshot({path:path.join(out,'checkout-outbox-failure.png'),fullPage:true});
   throw error;
  } finally {
-  await context.close();
+  if(context) await context.close();
   const drawer = q(`SELECT COALESCE(SUM(CASE WHEN p.payment_method='Cash' THEN p.amount ELSE 0 END),0) AS amount
    FROM pos_payment p JOIN pos_transaction t ON t.transaction_id=p.transaction_id WHERE t.session_id='${sessionId}'`)[0];
   const change = q(`SELECT COALESCE(SUM(change_amount),0) AS amount FROM pos_transaction WHERE session_id='${sessionId}'`)[0];
