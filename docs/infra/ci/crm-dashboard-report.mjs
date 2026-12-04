@@ -227,6 +227,13 @@ async function runSurface(page, surface) {
             const style = getComputedStyle(metrics);
             return style.display === 'grid' && style.gridTemplateColumns.split(/\s+/).length === expected;
         }, {}, columns);
+        // The shared drawer animates its layout after resizing from desktop to mobile.
+        await page.evaluate(async () => {
+            await document.fonts.ready;
+            await Promise.all(document.getAnimations().filter(animation =>
+                Number.isFinite(animation.effect?.getTiming().iterations))
+                .map(animation => animation.finished.catch(() => {})));
+        });
         const size = await page.$eval(dashboard, element => ({
             contentWidth: element.clientWidth,
             scrollWidth: element.scrollWidth,
