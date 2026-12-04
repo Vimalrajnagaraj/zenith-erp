@@ -59,6 +59,7 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
  const scenarios = ['Cash','Card','UPI','Split','Credit'].flatMap((method,index)=>
   [false,true].map(acceptedRemotely=>({method,index,acceptedRemotely})));
  scenarios.push({method:'UPI',index:5,rejectedAuth:true});
+ let reviewInvoice;
 
  async function confirm(method,total) {
   const control = {Cash:'#pos-pay-cash',Card:'#pos-pay-card',UPI:'#pos-pay-upi',Split:'#pos-split',Credit:'#pos-credit'}[method];
@@ -93,7 +94,7 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
    const total = Number(txn(transactionId).payable_amount);
    await page.goto(base+'/apps/zenith/pos/Terminal?sessionId='+sessionId+'&transactionId='+transactionId+'&taxOn=N&salesModeId=RETAIL',
     {waitUntil:'commit'});
-   await page.waitForFunction(id=>typeof window._posCompleteTender==='function'&&!!window._posOffline?.lookup(id),productId,{timeout:60000});
+   await page.waitForFunction(id=>typeof window._posCompleteTender==='function'&&!!window._posOffline?.lookup(id),productId);
    await page.locator('.nb-modes__btn').click();
    await page.locator('[data-pos-layout="'+layout+'"]').click();
    await page.evaluate(()=>window._posRefreshCart());
@@ -180,19 +181,23 @@ module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_
     },receiptData.receipt);
     check(label+' prints the saved name as literal text',rendered.text.includes(literalName)&&!rendered.hasNameMarkup);
     if(out&&method==='Cash'&&!acceptedRemotely) {
-     const preview=await context.newPage();
-     const invoice=q(`SELECT linked_invoice_id FROM pos_transaction WHERE transaction_id='${transactionId}'`)[0];
-     try {
-      for(const shell of ['apps','qapps']) {
-       await preview.goto(base+'/'+shell+'/zenith/sales/EditInvoice?invoiceId='+invoice.linked_invoice_id);
-       await preview.getByText(literalName,{exact:true}).first().waitFor();
-       check(shell+' linked invoice displays the literal product name',
-        (await preview.locator('body').innerText()).includes(literalName)&&await preview.locator('b').filter({hasText:'Literal QA'}).count()===0);
-       await preview.screenshot({path:path.join(out,'literal-product-invoice-'+shell+'.png'),fullPage:true});
-      }
-     } finally {await preview.close();}
+     reviewInvoice=q(`SELECT linked_invoice_id FROM pos_transaction WHERE transaction_id='${transactionId}'`)[0].linked_invoice_id;
     }
    }
+  }
+  // Opening another ERP tab can run background POS recovery. Inspect invoices
+  // only after all checkout cases have finished, without racing the next cart.
+  if(reviewInvoice) {
+   const preview=await context.newPage();
+   try {
+    for(const shell of ['apps','qapps']) {
+     await preview.goto(base+'/'+shell+'/zenith/sales/EditInvoice?invoiceId='+reviewInvoice);
+     await preview.getByText(literalName,{exact:true}).first().waitFor();
+     check(shell+' linked invoice displays the literal product name',
+      (await preview.locator('body').innerText()).includes(literalName)&&await preview.locator('b').filter({hasText:'Literal QA'}).count()===0);
+     await preview.locator('.zinv-items').screenshot({path:path.join(out,'literal-product-invoice-'+shell+'.png')});
+    }
+   } finally {await preview.close();}
   }
   check('checkout outbox browser had no uncaught errors',errors.length===0,{errors});
  } catch(error) {
