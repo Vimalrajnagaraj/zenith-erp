@@ -3,10 +3,9 @@ const path = require('node:path');
 
 const checkoutUrl = /\/Terminal\/(?:payAndComplete|splitPayAndComplete|completeCredit)(?:\?|$)/;
 
-module.exports = async function ({a,base,check,q,invoke,post,out}) {
+module.exports = async function ({a,base,check,q,invoke,post,out,productId='POS_QA_A_STOCK',literalName}) {
  const suffix = randomUUID().slice(0,8);
  const terminalId = 'QA_OUTBOX_' + suffix;
- const productId = 'POS_QA_A_STOCK';
  await post('PosTerminals','createTerminal',{terminalId,terminalName:'Disposable checkout outbox',
   facilityId:'POS_QA_A_FAC',organizationPartyId:'POS_QA_A',stateCode:'33',isActive:'Y'});
  const {sessionId} = await invoke('open',{terminalId,openingCash:'0'});
@@ -94,10 +93,12 @@ module.exports = async function ({a,base,check,q,invoke,post,out}) {
    const total = Number(txn(transactionId).payable_amount);
    await page.goto(base+'/apps/zenith/pos/Terminal?sessionId='+sessionId+'&transactionId='+transactionId+'&taxOn=N&salesModeId=RETAIL',
     {waitUntil:'commit'});
-   await page.waitForFunction(()=>typeof window._posCompleteTender==='function'&&!!window._posOffline?.lookup('POS_QA_A_STOCK'));
+   await page.waitForFunction(id=>typeof window._posCompleteTender==='function'&&!!window._posOffline?.lookup(id),productId);
    await page.locator('.nb-modes__btn').click();
    await page.locator('[data-pos-layout="'+layout+'"]').click();
    await page.evaluate(()=>window._posRefreshCart());
+   if(literalName) check(label+' renders the product name as text in the cart',
+    (await page.locator('.pos-cart').innerText()).includes(literalName)&&await page.locator('.pos-cart b').count()===0);
    allowedToSync = false;
    let finish;
    const intercepted = new Promise(resolve=>{finish=resolve;});
@@ -111,6 +112,8 @@ module.exports = async function ({a,base,check,q,invoke,post,out}) {
    if(error) throw error;
    const attemptId = params.get('checkoutAttemptId');
    const sent = JSON.parse(params.get('checkoutSnapshot'));
+   if(literalName) check(label+' preserves literal names in the online snapshot',
+    sent.items[0].name===literalName&&sent.items[0].printName===literalName);
    check(label+' persists the exact checkout before the network call',!!staged&&staged.offlineId===attemptId&&
     staged.checkoutAttemptId===attemptId&&staged.checkoutPendingUntil>0&&staged.sourceTransactionId===transactionId&&
     staged.sourceRevision===params.get('sourceRevision')&&staged.sessionId===sessionId&&staged.terminalId===terminalId&&staged.total===total&&
@@ -162,6 +165,31 @@ module.exports = async function ({a,base,check,q,invoke,post,out}) {
    await invoke('sync',{transactionId});
    await invoke('sync',{transactionId});
    check(label+' posts the tracked unit only once',onHand()===beforeStock-1,{beforeStock,afterStock:onHand()});
+   if(literalName) {
+    const invoiceItems=q(`SELECT i.description FROM invoice_item i JOIN pos_transaction t
+     ON t.linked_invoice_id=i.invoice_id WHERE t.transaction_id='${transactionId}' AND i.product_id='${productId}'`);
+    check(label+' creates the linked invoice with the exact product description',invoiceItems.length===1&&invoiceItems[0].description===literalName);
+    const receiptData=await invoke('receipt',{transactionId});
+    const rendered=await page.evaluate(data=>{
+     const html=window.PosReceiptLayout.render(data,false);
+     const document=new DOMParser().parseFromString(html,'text/html');
+     return {text:document.body.textContent,hasNameMarkup:Array.from(document.querySelectorAll('b')).some(node=>node.textContent==='Literal QA')};
+    },receiptData.receipt);
+    check(label+' prints the saved name as literal text',rendered.text.includes(literalName)&&!rendered.hasNameMarkup);
+    if(out&&method==='Cash'&&!acceptedRemotely) {
+     const preview=await context.newPage();
+     const invoice=q(`SELECT linked_invoice_id FROM pos_transaction WHERE transaction_id='${transactionId}'`)[0];
+     try {
+      for(const shell of ['apps','qapps']) {
+       await preview.goto(base+'/'+shell+'/zenith/sales/EditInvoice?invoiceId='+invoice.linked_invoice_id);
+       await preview.getByText(literalName,{exact:true}).first().waitFor();
+       check(shell+' linked invoice displays the literal product name',
+        (await preview.locator('body').innerText()).includes(literalName)&&await preview.locator('b').filter({hasText:'Literal QA'}).count()===0);
+       await preview.screenshot({path:path.join(out,'literal-product-invoice-'+shell+'.png'),fullPage:true});
+      }
+     } finally {await preview.close();}
+    }
+   }
   }
   check('checkout outbox browser had no uncaught errors',errors.length===0,{errors});
  } catch(error) {
