@@ -134,8 +134,7 @@ async function applyHeaderFilter(page, form, field, value) {
         /(?:Saved Finds|Find Options)$/.test(button.innerText.trim()))).click();
     const dialog = '#' + form + '_hdialog, [role="dialog"]';
     const input = ':is(' + dialog + ') input[name="' + field + '"]';
-    await page.waitForSelector(input, { visible: true });
-    await page.type(input, value);
+    await page.locator(input).fill(value);
     await page.locator(':is(' + dialog + ') button#' + form + '_header_submitButton').click();
     await page.waitForFunction((column, filter) => [...document.querySelectorAll('.zcrm-page a[href*="exportList"]')]
         .some(link => new URL(link.href).searchParams.get(column) === filter), {}, field, value);
