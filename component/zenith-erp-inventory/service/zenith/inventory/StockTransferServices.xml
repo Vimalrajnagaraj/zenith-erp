@@ -216,13 +216,20 @@
                             .condition('facilityId', stx.fromFacilityId).condition('statusId', 'SnInStock').orderBy('serialNumberId').forUpdate(true).list()
                         if (rows) sns = sns.findAll { rows.collect { it.serialNumberId }.contains(it.serialNumberId) }
                         else sns = sns.findAll { !usedSerials.contains(it.serialNumberId) }.take(qty.intValueExact())
-                        if (sns.size() != qty.intValueExact() || sns.any { usedSerials.contains(it.serialNumberId) }) ec.message.addError('Selected serial numbers are no longer available at the sender.')
+                        if (sns.size() != qty.intValueExact() || sns.any { usedSerials.contains(it.serialNumberId) })
+                            ec.message.addError(rows ? 'Selected serial numbers are no longer available at the sender.' : 'Not enough in-stock serial numbers are registered at the sender for this serial-tracked product.')
                         if (prod.enableBatchTracking == 'Y' && parts && sns.any { it.batchNumber != parts[0].asset.batchNumber }) ec.message.addError('Selected serials must belong to the chosen batch.')
                         usedSerials.addAll(sns.collect { it.serialNumberId }); serialPicks[li.transferItemSeqId] = [serials:sns, hadPicks:!!rows]
                     }
                 }
                 if (ec.message.hasError()) return
-                stx.statusId = 'StxInTransit'; stx.update()
+                // Claim the draft in the database before moving stock; a competing Ship must affect zero rows.
+                def dispatchFields = [statusId:'StxInTransit']
+                if (stx.ewayBillRequired == 'Y') dispatchFields.putAll([
+                    ewayBillNumber:stx.ewayBillNumber, vehicleNumber:stx.vehicleNumber, transporterGstin:stx.transporterGstin])
+                def claimed = ec.entity.find('zenith.erp.inventory.StockTransfer').condition('stockTransferId', stockTransferId)
+                    .condition('organizationPartyId', guard.organizationPartyId).condition('statusId', 'StxDraft').updateAll(dispatchFields)
+                if (claimed != 1) { ec.message.addError('This transfer has already been shipped or changed.'); return }
                 for (li in items) {
                     for (part in allocations[li.transferItemSeqId]) ec.service.sync().name('zenith.inventory.StockTransferServices.move#StockTransferAsset')
                         .parameters([stockTransferId:stockTransferId, assetId:part.asset.assetId, quantityDiff:-part.quantity, direction:'out']).call()

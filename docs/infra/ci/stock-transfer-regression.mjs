@@ -168,6 +168,16 @@ try {
  await manager.request('/apps/setPreference',{preferenceKey:'ACTIVE_ORGANIZATION',preferenceValue:'STFIX_OTHER'});
  await manager.post('NewStockTransfer','createTransfer',{fromFacilityId:'STFIX_FOREIGN',toFacilityId:'STFIX_A',ewayBillChoice:'N'});
  check('Forged active organization cannot bypass membership',()=>assert.equal(count('stock_transfer',"organization_party_id='STFIX_OTHER'"),otherCount));
+ sql("update facility set facility_gstin=null,gst_state_code=null where facility_id in ('STFIX_A','STFIX_B')");
+ const sameTransfer=await create();await add(sameTransfer,'0.5');
+ const beforeReplay=balance('STFIX_P','STFIX_A');
+ const secondTab=await session();
+ await Promise.all([ship(sameTransfer),secondTab.post('StockTransfers','shipTransfer',{stockTransferId:sameTransfer})]);
+ check('Concurrent Ship requests on one transfer deduct stock once',()=>{
+  assert.equal(transfer(sameTransfer).status_id,'StxInTransit');
+  assert.equal(balance('STFIX_P','STFIX_A'),beforeReplay-0.5);
+  assert.equal(count('asset_detail',`description=${quote('Transfer out '+sameTransfer)}`),1);
+ });
  console.log(JSON.stringify({passed:checks.length,created},null,2));
 } finally {
  // Capture exact generated IDs before deleting disposable local fixtures. Keep an audit manifest.
