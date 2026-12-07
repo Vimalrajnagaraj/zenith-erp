@@ -102,8 +102,13 @@ module.exports = async ({a, foreign, base, check, q, invoke, out}) => {
    await submit('saveIdlePolicy','IdleSessionPolicyForm');
    await page.waitForURL(url=>url.pathname===`/${shell}/zenith/pos/PosSessions`);
    check(shell+' policy form retains the real saved setting',q("SELECT idle_session_auto_close FROM pos_org_billing_config WHERE organization_party_id='POS_QA_A'")[0].idle_session_auto_close===policy);
+   // Quasar applies the form redirect asynchronously after the POST response.
+   // Reload the saved page before opening a modal, rather than opening the old
+   // page's dialog while the SPA is replacing that page underneath it.
+   await page.goto(`${base}/${shell}/zenith/pos/PosSessions`,{waitUntil:'networkidle'});
    await page.locator('.pos-sessions-pagehead button:visible').filter({hasText:'Open New Session'}).click();
    const form=page.locator('#OpenSessionForm');
+   await form.waitFor({state:'visible'});
    if(shell==='apps')await form.locator('[name=terminalId]').selectOption('POS_QA_A_TERM2');
    else {await form.getByRole('combobox').click();await page.getByRole('listbox').getByRole('option',{name:'Disposable POS A terminal 2',exact:true}).click();}
    await form.locator('[name=openingCash]').fill('125');
