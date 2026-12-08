@@ -23,7 +23,7 @@ function query(sql) {
     return JSON.parse(cp.execFileSync(java, ['-cp',
         path.join(root, 'WEB-INF/lib/h2-2.4.240.jar') + path.delimiter + classes,
         'PosDbProbe'], {input: sql, encoding: 'utf8', windowsHide: true,
-        env: {...process.env, POS_QA_DB_URL: 'jdbc:h2:tcp://127.0.0.1:19108/mem:pos-qa;IFEXISTS=TRUE'}}));
+        env: {...process.env, POS_QA_DB_URL: process.env.POS_QA_DB_URL || 'jdbc:h2:tcp://127.0.0.1:19108/mem:pos-qa;IFEXISTS=TRUE'}}));
 }
 const state = id => query(`SELECT status_id FROM stock_transfer WHERE stock_transfer_id=${quote(id)}`)[0].status_id;
 const balance = (product, facility = 'POS_QA_A_FAC', column = 'quantity_on_hand_total') =>
@@ -110,14 +110,27 @@ function contrast(foreground, background) {
         const missingPage = await writer.context.get(`${base}/apps/zenith/Inventory/EditStockTransfer?stockTransferId=${missing}`);
         check('missing serial records block safely with an accurate explanation', state(missing) === 'StxDraft' &&
             balance('INV_REPORT_MISSING') === 10 && (await missingPage.text()).includes('Receive or reconcile the serial records before dispatching.'));
-        const wrongBatch = await create('INV_REPORT_BATCH', 1, {batchNumber: 'A', serialNumbers: 'INV_REPORT_BSN1'});
-        await ship(writer, wrongBatch);
-        check('explicit serial from another batch is rejected without stock movement', state(wrongBatch) === 'StxDraft' && balance('INV_REPORT_BATCH') === 3);
-        const batch = await create('INV_REPORT_BATCH', 2, {batchNumber: 'A'});
-        await ship(writer, batch);
-        check('automatic serial selection uses the allocated source batch', state(batch) === 'StxInTransit' && balance('INV_REPORT_BATCH') === 1);
-        await receive(writer, batch);
-        check('batch serials retain identity on receipt', query("SELECT serial_number_id FROM product_serial_number WHERE product_id='INV_REPORT_BATCH' AND facility_id='INV_REPORT_DEST' AND batch_number='A'").length === 2);
+        const receivedBatches = [];
+        for (const kind of ['BATCH', 'PINNED']) {
+            const productId = 'INV_REPORT_' + kind;
+            const label = kind === 'PINNED' ? 'pinned lot with tracking flag off' : 'batch-tracked product';
+            const wrongBatch = await create(productId, 1, {batchNumber: 'A', serialNumbers: productId + '_SN1'});
+            await ship(writer, wrongBatch);
+            check(label + ': explicit serial from another batch is rejected without movement',
+                state(wrongBatch) === 'StxDraft' && balance(productId) === 3);
+            const batch = await create(productId, 2, {batchNumber: 'A'});
+            await ship(writer, batch);
+            const picks = query(`SELECT serial_number_id FROM stock_transfer_item_serial WHERE stock_transfer_id=${quote(batch)} ORDER BY serial_number_id`);
+            check(label + ': automatic selection picks the allocated lot serials',
+                state(batch) === 'StxInTransit' && balance(productId) === 1 &&
+                picks.map(pick => pick.serial_number_id).join(',') === productId + '_SN2,' + productId + '_SN3');
+            await receive(writer, batch);
+            check(label + ': receipt preserves both serials and lot identity', state(batch) === 'StxReceived' &&
+                query(`SELECT serial_number_id FROM product_serial_number WHERE product_id=${quote(productId)}
+                    AND facility_id='INV_REPORT_DEST' AND batch_number='A'`).length === 2);
+            receivedBatches.push(batch);
+        }
+        const [batch] = receivedBatches;
         const preview = await create('INV_REPORT_PLAIN', 1), before = balance('INV_REPORT_PLAIN');
         await ship(foreign, preview);
         check('foreign organization cannot dispatch', state(preview) === 'StxDraft' && balance('INV_REPORT_PLAIN') === before);
