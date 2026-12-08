@@ -51,7 +51,7 @@ try {
         call('create#mantle.party.contact.PartyContactMech',[partyId:party,contactMechId:id,contactMechPurposeId:'PostalPrimary',fromDate:new java.sql.Timestamp(ec.user.nowTimestamp.time-86400000),thruDate:expired?new java.sql.Timestamp(ec.user.nowTimestamp.time-1000):null])
     }
     def tax={params=[:]->ec.service.sync().name('zenith.india.IndiaTaxServices.calculate#Tax').parameters([
-        organizationPartyId:seller,customerPartyId:customer,items:[[productId:'POS_QA_A_P18',quantity:4G,unitAmount:get('mantle.product.Product',[productId:'POS_QA_A_P18']).mrpAmount]]]+params).call()}
+        organizationPartyId:seller,customerPartyId:customer,resolveSalesSupplyStates:'Y',items:[[productId:'POS_QA_A_P18',quantity:4G,unitAmount:get('mantle.product.Product',[productId:'POS_QA_A_P18']).mrpAmount]]]+params).call()}
     def assertTax={out,names->assert !ec.message.hasError():ec.message.errorsString; assert out.taxedItems.first().taxBreakdowns*.taxName==names}
     def scenario={name,body->
         def tx=ec.transaction.begin(null)
@@ -63,6 +63,42 @@ try {
     }
     scenario('customer primary address selects interstate IGST rather than seller fallback') {
         clearSeller();address(seller,'IND_TN');address(customer,'IND_KA');assertTax(tax(),['IGST'])
+    }
+    scenario('direct invoices, item addition and draft refresh use the same interstate GST as orders') {
+        clearSeller()
+        address(seller,'IND_TN')
+        address(customer,'IND_KA')
+        def invoiceInput=[organizationPartyId:seller,customerPartyId:customer,currencyUomId:'INR']
+        def item=[productId:'POS_QA_A_P18',quantity:1G,unitAmount:100G]
+        def order=call('mantle.order.OrderServices.create#Order',[orderName:'INVINT005_QA interstate order',
+            documentType:'SALES_ORDER',statusId:'OrderPlaced',currencyUomId:'INR',
+            vendorPartyId:seller,customerPartyId:customer,facilityId:'POS_QA_A_FAC']).orderId
+        def part=ec.entity.find('mantle.order.OrderPart').condition('orderId',order).one().orderPartSeqId
+        def line=call('zenith.sales.SalesLineServices.get#CatalogOrderLineTax',
+            item+[orderId:order,orderPartSeqId:part]).lineFields
+        assert line.igstAmount==18G && line.cgstAmount==0G && line.sgstAmount==0G
+
+        def direct=call('zenith.sales.SalesInvoiceServices.create#SalesInvoice',invoiceInput+[items:[item]]).invoiceId
+        def draft=call('zenith.sales.SalesInvoiceServices.create#SalesInvoiceHeader',invoiceInput).invoiceId
+        call('zenith.sales.SalesInvoiceServices.add#InvoiceItem',item+[invoiceId:draft])
+        for (def id in [direct,draft]) {
+            call('zenith.sales.SalesLineServices.refresh#DraftInvoiceTaxes',[invoiceId:id])
+            def saved=ec.entity.find('mantle.account.invoice.InvoiceItem').condition('invoiceId',id).one()
+            assert saved.igstAmount==line.igstAmount && saved.cgstAmount==0G && saved.sgstAmount==0G:saved
+            def breakdown=ec.entity.find('zenith.erp.tax.TaxLineDetail').condition('referenceType','InvoiceItem')
+                    .condition('referenceId',id).list()
+            assert breakdown*.taxName==['IGST']
+        }
+    }
+    scenario('zero-rated SEZ ignores conflicting primary buyer addresses') {
+        clearSeller();address(seller,'IND_TN');address(customer,'IND_TN');address(customer,'IND_KA')
+        assertTax(tax([isSezSupply:'Y']),[])
+        assertTax(tax([isSezSupply:'Y',isWithPayment:'Y']),['IGST'])
+        assertTax(tax([destinationCountryGeoId:'USA']),[])
+    }
+    scenario('non-document calculation ignores an unmappable primary address') {
+        clearSeller();address(customer,'IND')
+        assertTax(tax([resolveSalesSupplyStates:'N',originRegionGeoId:'33']),['CGST','SGST'])
     }
     scenario('expired customer primary address does not override the local walk-in policy') {
         clearSeller();address(seller,'IND_TN');address(customer,'IND_KA',true);assertTax(tax(),['CGST','SGST'])

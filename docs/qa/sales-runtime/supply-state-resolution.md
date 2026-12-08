@@ -10,9 +10,17 @@ state masters, including diacritics in names such as Tamil Nādu. No master data
 written. An invalid explicit state or conflicting primary states require setup
 correction rather than guessing a jurisdiction.
 
-The customer registration/address is resolved before applying the existing local
-walk-in fallback. Purchase calculation and the zero-tax composition path retain
-their existing behavior. The same service runs behind `/apps` and `/qapps`.
+The Sales order, direct invoice and draft invoice paths resolve the customer
+registration/address before applying the existing seller-state fallback. If a
+customer has neither a GST registration nor a current primary India address,
+this preserves the existing walk-in default. Whether to warn or require the
+operator to select a place of supply in that case remains an owner decision.
+
+Sales documents opt into address lookup and its validation. POS, KOT, offline
+sync and purchase calls keep their existing tax inputs and behavior. The
+zero-rated export/SEZ calculation does not depend on primary buyer addresses.
+An open, unbilled Sales Order can be reclassified on a later reconciliation when
+its address is corrected. Issued invoices are outside that reconciliation.
 
 ## Local integration regression
 
@@ -45,7 +53,10 @@ Use `:` instead of `;` for the classpath on Linux. Expected exit code: **0**.
 Coverage includes seller and customer address fallback, intra/interstate GST,
 expired and conflicting addresses, explicit-state precedence, invalid/missing
 setup, existing registration/configuration, foreign-organization rejection,
-composition, inclusive pricing, and unchanged Purchase GST calculation.
+composition, inclusive pricing, and unchanged Purchase GST calculation. The
+interstate case asserts the order, direct invoice, added draft item and refreshed
+draft agree on IGST. It also exercises conflicting buyer addresses for SEZ and
+checks that shared non-document calculations ignore unrelated address data.
 
 The application flow exercises the actual tax service, native order item creation,
 compiled Convert to Invoice action, invoice finalization, native shipment and

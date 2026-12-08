@@ -5,7 +5,7 @@ def stateName = { value ->
             .replaceAll(/\p{M}/, '').toUpperCase(java.util.Locale.ROOT)
 }
 def stateCode = { value ->
-    String region = value?.toString()?.trim()?.toUpperCase()
+    String region = value?.toString()?.trim()?.toUpperCase(java.util.Locale.ROOT)
     if (!region || region ==~ /[0-9]{2}/) return region
     def geo = ec.entity.find('moqui.basic.Geo').condition('geoId', region).useCache(true).one()
     def state = geo ? ec.entity.find('zenith.erp.india.IndiaState').useCache(true).list()
@@ -26,6 +26,10 @@ def primaryAddressStates = { partyId ->
 }
 
 if (!supplierStateCode) {
+    supplierStateCode = ec.entity.find('zenith.erp.india.IndiaGstConfig')
+            .condition('organizationPartyId', organizationPartyId).limit(1).one()?.stateCode
+}
+if (!supplierStateCode) {
     def registration = ec.service.sync().name('zenith.tax.TaxServices.get#PartyTaxRegistration')
             .parameters([partyId:organizationPartyId, countryGeoId:'IND', registrationTypeEnumId:'TrtGstin']).call()
     supplierStateCode = registration?.regionGeoId
@@ -36,7 +40,13 @@ if (!supplierStateCode) {
 }
 supplierStateCode = stateCode(supplierStateCode)
 
-if (!buyerStateCode) {
+buyerStateAmbiguous = false
+if (!buyerStateCode && customerPartyId) {
+    def registration = ec.service.sync().name('zenith.tax.TaxServices.get#PartyTaxRegistration')
+            .parameters([partyId:customerPartyId, countryGeoId:'IND', registrationTypeEnumId:'TrtGstin']).call()
+    buyerStateCode = registration?.regionGeoId ?: (registration?.registrationNumber?.length() == 15 ? registration.registrationNumber.substring(0,2) : null)
+}
+if (!buyerStateCode && !zeroRatedSupply) {
     def states = primaryAddressStates(customerPartyId)
     // Multiple current primary states require an explicit place of supply.
     buyerStateAmbiguous = states.size() > 1
