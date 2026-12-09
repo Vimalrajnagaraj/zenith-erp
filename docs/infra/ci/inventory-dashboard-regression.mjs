@@ -16,13 +16,13 @@ async function page(path) {
   return html;
 }
 const facility = 'dashFacilityId=AUDIT_INV_A';
-const dashboard = await page('InventoryDashboard?' + facility);
+const dashboard = await page('InventoryDashboard?' + facility + '&dashDate=2026-10-01&dashDateTo=2026-10-06');
 const defaultRoute = await page('?' + facility);
 assert.match(defaultRoute, /href="[^"]*\/Inventory\/FindProduct"[\s\S]{0,500}Add New/, 'Default Inventory route keeps valid sibling links');
 assert.match(dashboard, /StockLevels\?facilityId=AUDIT_INV_A/);
 assert.match(dashboard, /href="[^"]*FindProduct"[\s\S]{0,500}Add New/);
-assert(!dashboard.includes('No stock movements recorded yet.'), 'Real movements survive 60 newer zero-quantity records');
-assert(dashboard.includes('last 6 months · 5 in · 0 out'));
+assert(!dashboard.includes('No stock movements in this period.'), 'Real movements survive 60 newer zero-quantity records');
+assert(dashboard.includes('2026-10-01 to 2026-10-06 · 5 in · 0 out'));
 assert((await page('InventoryDashboard?' + facility + '&dateMode=all')).includes('All time · 80 in · 0 out'), 'Older history included');
 for (const dates of [
   'dashDate=2026-10-01&dashDateTo=2026-10-06',
