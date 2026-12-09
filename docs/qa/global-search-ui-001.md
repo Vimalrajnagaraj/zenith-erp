@@ -92,3 +92,15 @@ Local browser inspection confirmed one matching code field, barcode field,
 pricing summary and current header Save button, and zero old save-bar matches.
 Pricing inputs changed from hidden to visible after opening their accordion;
 no price or product data was edited in this verification.
+
+The following run passed all 40 search cycles and the main POS suite (4,601
+checks, 56 pages and 100 layouts). The separate offline-sync resilience check
+then received a PostgreSQL deadlock (`40P01`) for the second sale. The endpoint
+correctly acknowledged only the committed sale; the test incorrectly required
+both acknowledgements on the first attempt. It now reuses the existing
+`sync-acknowledgements.cjs` helper, like the receipt-completion regression:
+retry only unacknowledged IDs, at most twice, and reject validation/auth errors,
+unexpected IDs and unexplained missing acknowledgements. The test additionally
+requires exactly two completed bills and two payments before replay, retaining
+the existing no-duplicate replay assertions. No billing service, queue or
+database lock was changed; repeated deadlocks still fail the bounded check.

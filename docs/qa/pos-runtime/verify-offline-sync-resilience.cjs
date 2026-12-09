@@ -42,7 +42,14 @@ module.exports = async function ({a, base, check, q, invoke, post}) {
   // 2. Replay of an already-synced batch re-acks with no duplicate bill or payment.
   const s1 = await makeSale(), s2 = await makeSale();
   const first = await sync([s1,s2]);
-  check('first sync acks both sales',first.status===200&&first.body.syncedIds.length===2,first);
+  check('first sync returns a structured acknowledgement',first.status===200&&first.body,first);
+  const acknowledged = await require('./sync-acknowledgements.cjs')([s1.offlineId,s2.offlineId],first.body,async remaining=>{
+   const retry = await sync([s1,s2].filter(sale=>remaining.includes(sale.offlineId)));
+   check('retry returns a structured acknowledgement',retry.status===200&&retry.body,retry);
+   return retry.body;
+  });
+  check('sync acknowledges both sales within bounded retries',acknowledged.length===2,acknowledged);
+  check('both sales commit exactly one bill and payment',txnCount()===2&&completedCount()===2&&payCount()===2);
   const tBefore = txnCount(), pBefore = payCount(), cBefore = completedCount();
   const replay = await sync([s1,s2]);
   check('replay re-acks the same ids',replay.status===200&&replay.body.syncedIds.length===2&&
