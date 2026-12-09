@@ -77,3 +77,8 @@ The same test's barcode section also used an obsolete exact `Item Code` label;
 the current editor uses `Item code`. Local inspection confirmed zero matches for
 the old label and one for the named editor field. The test now uses that scoped
 field without changing its barcode ownership or history assertions.
+The subsequent run passed the confirmation flow and reached 3,117 checks, then
+waited for an obsolete shortened success message. This scenario deliberately
+keeps an unsaved name edit, so the current editor reports `Item code ... saved.
+Other changes are unsaved.` The exact text expectation now includes that warning;
+database assertions still require the draft name to remain unpersisted.

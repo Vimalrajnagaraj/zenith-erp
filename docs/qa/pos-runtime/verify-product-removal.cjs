@@ -234,7 +234,7 @@ module.exports = async function ({a, foreign, base, check, q, invoke, post}) {
   await a.p.locator('#productEditorForm input[name=productName]').fill('Unsaved draft product name');
   await reviewButton.click();
   await dialog.getByRole('button',{name:'Release barcode and save item code'}).click();
-  await a.p.getByText('Item code '+legacyCode+' saved.',{exact:true}).waitFor();
+  await a.p.getByText('Item code '+legacyCode+' saved. Other changes are unsaved.',{exact:true}).waitFor();
   const after = product(target);
   const audit = () => q(`SELECT * FROM item_code_transfer WHERE target_product_id='${target}' AND item_code='${legacyCode}'`);
   const entry = audit()[0];
