@@ -223,7 +223,7 @@ module.exports = async function ({a, foreign, base, check, q, invoke, post}) {
 
   await a.p.goto(editor+'?productId='+target);
   await a.p.locator('#productEditor[data-bound=true]').waitFor();
-  await a.p.getByLabel('Item Code',{exact:true}).fill(legacyCode);
+  await a.p.locator('#productEditorForm input[name=pseudoId]').fill(legacyCode);
   const reviewButton = a.p.getByRole('button',{name:'Review Barcode Conflict',exact:true});
   const dialog = a.p.getByRole('dialog',{name:'Review Barcode Conflict'});
   await reviewButton.click();

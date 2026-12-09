@@ -73,3 +73,7 @@ The existing stock, issued-history, CSRF and tenant-isolation assertions remain.
 No product-removal production logic was changed.
 The actual dialog and its message were inspected on localhost and cancelled;
 the existing product retained its 97 units. No product was removed locally.
+The same test's barcode section also used an obsolete exact `Item Code` label;
+the current editor uses `Item code`. Local inspection confirmed zero matches for
+the old label and one for the named editor field. The test now uses that scoped
+field without changing its barcode ownership or history assertions.
