@@ -82,3 +82,13 @@ waited for an obsolete shortened success message. This scenario deliberately
 keeps an unsaved name edit, so the current editor reports `Item code ... saved.
 Other changes are unsaved.` The exact text expectation now includes that warning;
 database assertions still require the draft name to remain unpersisted.
+The next run passed 4,440 checks and all 100 responsive layouts, then found the
+same obsolete label in the product mode form helper. That helper now targets the
+current editor fields, opens the Sales mode pricing accordion before editing,
+and uses the header submit button associated with `productEditorForm` instead of
+the removed save bar. Create Product selectors and all price, inheritance,
+duplicate-code, barcode and persistence assertions are retained.
+Local browser inspection confirmed one matching code field, barcode field,
+pricing summary and current header Save button, and zero old save-bar matches.
+Pricing inputs changed from hidden to visible after opening their accordion;
+no price or product data was edited in this verification.
