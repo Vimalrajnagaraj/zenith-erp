@@ -1,0 +1,60 @@
+# GLOBAL-SEARCH-UI-001
+
+## Confirmed causes
+
+On current master `b02b94db`, the Quasar handler receives ArrowDown, keeps input
+focus and advances exactly one `sel` class. The selected link nevertheless has a
+transparent computed background. Its CSS styles only mouse hover. This reproduces
+the reported visual failure independently of a keyboard or network problem.
+
+The equivalent Bootstrap selector already supports `sel`. Its first ArrowUp,
+however, moves from index -1 to the second-last result rather than the last.
+For twelve results, this was observed as index 10 instead of 11.
+
+## Change
+
+- Reuse Quasar's existing hover colors for its selected result.
+- Make Bootstrap's initial ArrowUp select the final result, matching Quasar.
+- Scroll Bootstrap's active result into view, matching Quasar's existing behavior.
+- Bump the shared stylesheet URL on both loading paths to avoid a stale cache.
+
+No new search implementation, dependency, data write or permission/routing change.
+Both surfaces continue to wrap from the first result to the last and vice versa.
+
+## Localhost verification, 2026-12-09
+
+The actual updated build was loaded in an isolated disposable H2 runtime after a
+restart cleared the compiled screen cache; stylesheet version 319 was confirmed.
+Twenty-one repeated keyboard cycles passed across these native routes:
+
+| Surface | Dashboard | Sales Invoices |
+| --- | ---: | ---: |
+| `/apps` | 5 | 6 |
+| `/qapps` | 5 | 5 |
+
+Each cycle checks Ctrl+K from another header control, input focus, one-step Down
+and Up movement, first/last wrapping, visible selected background without relying
+on pointer hover, scrolling, query selection reset, Escape and empty results.
+Separate Enter and mouse checks reached their selected invoice destinations.
+The selected Quasar row now has background `rgb(234, 242, 255)`, with exactly one
+`sel` result, focused input and the result inside the scroll viewport. The narrow
+local browser preview was also visually inspected and left open for user review.
+
+Local browser tooling occasionally reported a focus-emulation timeout during
+full-page navigation; destination URL and rendered page were inspected afterward.
+Those interrupted attempts are excluded from the 21 successful keyboard cycles.
+
+## Repeatable regression
+
+`docs/infra/ci/global-search-keyboard.mjs` is called by the existing
+`dashboard-account-regression.mjs` staging check. It runs twenty complete cycles
+per surface, alternating Dashboard and Sales Invoices, including navigation to a
+different result with Enter. It checks computed selection visibility, not only a
+CSS class, with the pointer away from the suggestions. Mouse navigation is also
+checked against a different URL so a duplicate SPA route cannot cause a false
+navigation timeout.
+
+Node syntax, XML parsing, diff whitespace and all four static guards pass locally.
+The Puppeteer staging harness is run in GitHub's disposable stack; local browser
+checks use the supported computer-use interface. No test entities were created,
+no bills changed and no pending bill/browser data was cleared.
