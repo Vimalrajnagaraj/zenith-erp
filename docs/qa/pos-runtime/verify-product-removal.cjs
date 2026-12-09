@@ -22,14 +22,16 @@ module.exports = async function ({a, foreign, base, check, q, invoke, post}) {
  const deleteFromScreen = async (productId, shell) => {
   await a.p.goto(inventoryUrl(shell) + '/EditProduct?productId=' + productId);
   await a.p.locator('#productEditor[data-bound="true"]').waitFor();
-  let prompt;
-  a.p.once('dialog', dialog => { prompt = dialog.message(); return dialog.accept(); });
+  await a.p.locator('#productEditor .pe-more > summary').click();
+  await a.p.locator('[data-pe-open-dialog="pe-delete-dialog"]').click();
+  const dialog = a.p.locator('#pe-delete-dialog');
+  await dialog.waitFor({state:'visible'});
+  check('Delete Product explains that past bills and stock history are kept',
+   (await dialog.textContent()).includes('Past bills and stock history are kept'));
   const [response] = await Promise.all([
    a.p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/EditProduct/deleteProduct')),
-   a.p.getByRole('button',{name:'Delete Product',exact:true}).click()
+   dialog.locator('[data-pe-delete]').click()
   ]);
-  check('Delete Product explains that past bills and stock history are kept',
-   prompt?.includes('Past bills and stock history are kept'));
   check(shell+' Delete Product returns a structured result',
    response.headers()['content-type']?.includes('application/json'), {status:response.status()});
   return response;

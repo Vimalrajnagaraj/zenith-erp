@@ -58,3 +58,18 @@ Node syntax, XML parsing, diff whitespace and all four static guards pass locall
 The Puppeteer staging harness is run in GitHub's disposable stack; local browser
 checks use the supported computer-use interface. No test entities were created,
 no bills changed and no pending bill/browser data was cleared.
+
+## Staging harness correction
+
+The first staging run passed the new global search regression, rendering and
+billing-math checks, then stopped after 3,052 POS checks at product removal. Its
+test still expected a directly visible Delete Product button and `window.confirm`,
+while the current product editor uses More actions followed by `#pe-delete-dialog`
+and sends the request only after its confirmation button. The stale test never
+completed that workflow, then timed out waiting for a response. The test now opens
+More actions, checks the same history-preservation message in the visible dialog
+and clicks its confirmation before awaiting the response.
+The existing stock, issued-history, CSRF and tenant-isolation assertions remain.
+No product-removal production logic was changed.
+The actual dialog and its message were inspected on localhost and cancelled;
+the existing product retained its 97 units. No product was removed locally.
