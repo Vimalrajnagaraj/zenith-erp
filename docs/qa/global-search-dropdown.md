@@ -49,3 +49,18 @@ and pressing Enter opened Inventory/FindFacility on both surfaces.
 All four repository lint guards, JavaScript syntax checks, XML parsing and
 `git diff --check` passed. The new automated driver is wired into CI; a local
 CI-driver run is not claimed. No business write paths were exercised or changed.
+
+## Acceptance follow-up (#472)
+
+Run 48482987943 passed dashboard/account (including the focused global-search
+regression), guards and linked-issue. The full POS suite reached 3052 checks,
+then the obsolete product-removal interaction waited for a POST while the
+current HTML confirmation dialog had not been confirmed.
+
+The product tests now open More actions and the actual delete dialog, assert
+its history-preservation warning, then confirm and await the same POST. The
+remaining barcode-conflict and pricing tests target the current editor fields,
+external form-associated save button, collapsed pricing details and explicit
+unsaved-changes message. All underlying data/safety assertions remain. The
+offline-sync resilience test (including first-sync and replay assertions),
+production code and workflow gates are unchanged by this follow-up.
