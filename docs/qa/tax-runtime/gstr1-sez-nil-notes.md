@@ -23,3 +23,21 @@ The new invoice item field and GSTR-1 child entities are additive. Existing uncl
 - [GST return JSON field reference](https://docs.koomerce.app/developer-docs/building/gst-returns): secondary cross-check of CDNUR and `nil.inv` field names; not a GSTN certification claim.
 
 Only disposable localhost fixtures are used. The six newly captured preview invoice IDs and May filing are retained in the isolated runtime at the user's request so the module can be inspected; regression fixtures are rolled back. No production documents, pending bills, browser storage or deployment are touched.
+
+## Local browser evidence, 13 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Invoice line classification | Selected Non-GST then Exempt in the item dialog, saved the draft and reloaded it; all three persisted classes remain distinct. |
+| SEZ with payment | Saved same-state POS invoice charges IGST 18 on taxable 100 and reports `SEZWP`. |
+| SEZ without payment | Saved invoice charges no tax, retains the 18% statutory rate and reports `SEZWOP`. |
+| Return generation | Selected June, generated its draft, then reopened May; the selected month and saved filing follow the requested period. |
+| Actual JSON download | Browser download contains both SEZ types, separate 100/100/100 Table 8 amounts and the B2CL credit note. |
+| Contact rejection | Both shells expose/select SEZ. A duplicate GSTIN keeps the entered name, GSTIN and SEZ selection; `/apps` reopens its dialog using native framework recovery. |
+| Cleanup | The two HTTP-created test invoices and June/July test filings were purged by exact captured IDs. The six explicit preview invoices and May filing remain isolated for user review. |
+
+![SEZ types and separate Table 8 amounts](evidence/gstr1-sez-table8.jpg)
+
+![Table 8 and the unregistered B2CL credit note](evidence/gstr1-cdnur-table8.jpg)
+
+Initial CI attempt [49015952284](https://github.com/amalnathkp13-boop/zenith-erp/actions/runs/49015952284) stopped before Tax verification: the unchanged Follow-ups test printed its assertion and cleanup passes, then `ExecutionContextFactoryImpl.destroy` threw `curHitBin` / null `asi` during shutdown. The account cannot directly rerun upstream Actions. This evidence update starts a normal full PR check for the next head; no CRM assertions, CI gates or permissions are weakened. Read the latest PR checks for its eventual result rather than treating local verification as CI success.
