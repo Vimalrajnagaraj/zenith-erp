@@ -17,12 +17,10 @@ def data={buyer,state,amount,meta=[:],types=['Taxable'],date='2026-03-15' ->
      meta:meta,lines:types.collect{[description:'Disposable '+it,qty:1,rate:amount,discount:0,tax:18,gstSupplyType:it]}]
 }
 def save={payload,action='finalize' -> call('zenith.sales.InvoiceWorkspaceServices.update#Workspace',[workspaceAction:action,payloadJson:JsonOutput.toJson(payload)]).result.record.id}
-def makeNote={original,amount,kind='CREDIT',meta=[:] ->
-    def src=invoice(original), buyer=src.toPartyId
-    def id=save(data(buyer,src.placeOfSupplyStateCode,amount,meta)+[export:src.isExport=='Y'],'save')
-    call('update#mantle.account.invoice.Invoice',[invoiceId:id,originalInvoiceId:original,creditDebitNoteType:kind,
-        invoiceTypeEnumId:kind=='CREDIT'?'InvoiceCreditMemo':'InvoiceSalesDebit'])
-    // Test fixture issuance only; application status permissions are covered separately.
+def makeNote={original,amount,kind='CREDIT' ->
+    def service=kind=='CREDIT' ? 'zenith.sales.SalesInvoiceServices.create#CreditNote':'zenith.sales.SalesInvoiceServices.create#DebitNote'
+    def id=call(service,[originalInvoiceId:original,reason:'Disposable note QA',items:[[itemDescription:'Disposable note line',quantity:1,unitAmount:amount,taxCategoryId:'GST_18']]]).invoiceId
+    call('update#mantle.account.invoice.Invoice',[invoiceId:id,invoiceDate:java.sql.Timestamp.valueOf('2026-03-15 12:00:00')])
     ec.service.sync().name('update#mantle.account.invoice.Invoice').parameters([invoiceId:id,statusId:'InvoiceFinalized']).disableAuthz().call()
     assert !ec.message.hasError():ec.message.errorsString
     id
@@ -55,10 +53,12 @@ try {
     def largeDebit=makeNote(large,5G,'DEBIT')
     def expPaid=save(data(unregisteredBuyer,'27',100G,['export-paid':true],['Taxable'],'2026-02-15')+[export:true])
     def expUnpaid=save(data(unregisteredBuyer,'27',100G,[:],['Taxable'],'2026-02-15')+[export:true])
-    def exportCredit=makeNote(expPaid,10G,'CREDIT',['export-paid':true])
+    def exportCredit=makeNote(expPaid,10G)
     def exportNoTax=makeNote(expUnpaid,5G,'CREDIT')
     // Notes have their own snapshot flags; the original determines the unregistered reporting type.
-    def regCredit=makeNote(sezPaid,10G,'CREDIT',['sez-supply':true,'export-paid':true])
+    def regCredit=makeNote(sezPaid,10G)
+    def regUnpaidCredit=makeNote(sezUnpaid,5G)
+    check('Native note retains original GST identity and place snapshots',invoice(regCredit).buyerGstin==invoice(sezPaid).buyerGstin && invoice(regCredit).supplierGstin==invoice(sezPaid).supplierGstin && invoice(regCredit).placeOfSupplyStateCode==invoice(sezPaid).placeOfSupplyStateCode)
     def filing=generate('032026'), json=payload(filing.filingId)
     check('SEZ with and without payment are B2B SEZWP/SEZWOP',json.b2b*.inv.flatten()*.inv_typ.containsAll(['SEZWP','SEZWOP']))
     check('Ordinary B2B invoice type follows R schema',!json.b2b*.inv.flatten()*.inv_typ.contains('Regular'))
@@ -71,11 +71,13 @@ try {
     check('Negative interstate B2CS tax keeps INTER supply type',json.b2cs.find{it.pos=='27' && it.rt==18}?.sply_ty=='INTER')
     def cdnur=json.cdnur
     check('CDNUR exports and B2CL notes all present',cdnur.size()==4 && cdnur*.typ.toSet()==['B2CL','EXPWP','EXPWOP'].toSet())
-    check('Small credit on large original remains B2CL',cdnur.find{it.nt_num==invoice(largeCredit).gstInvoiceNumber}?.typ=='B2CL')
+    check('Small credit on large original remains B2CL',cdnur.find{it.nt_num==(invoice(largeCredit).gstInvoiceNumber ?: invoice(largeCredit).customInvoiceNumber ?: largeCredit)}?.typ=='B2CL')
     check('CDNUR credit/debit amounts remain positive and signed by ntty',cdnur.count{it.ntty=='C'}==3 && cdnur.count{it.ntty=='D'}==1 && cdnur.every{it.val>0})
     check('CDNUR export notes omit POS',cdnur.findAll{it.typ.startsWith('EXP')}.every{!it.containsKey('pos')})
     check('Export without-payment note has zero IGST but retains rate',cdnur.find{it.typ=='EXPWOP'}?.itms?.first()?.itm_det?.iamt==0G && cdnur.find{it.typ=='EXPWOP'}?.itms?.first()?.itm_det?.rt==18G)
-    check('CDNR preserves SEZ with-payment classification',json.cdnr*.nt.flatten().find{it.nt_num==invoice(regCredit).gstInvoiceNumber}?.inv_typ=='SEZWP')
+    check('CDNR preserves SEZ with-payment classification',json.cdnr*.nt.flatten().find{it.nt_num==(invoice(regCredit).gstInvoiceNumber ?: invoice(regCredit).customInvoiceNumber ?: regCredit)}?.inv_typ=='SEZWP')
+    def unpaidNote=json.cdnr*.nt.flatten().find{it.nt_num==(invoice(regUnpaidCredit).gstInvoiceNumber ?: invoice(regUnpaidCredit).customInvoiceNumber ?: regUnpaidCredit)}
+    check('Native SEZ without-payment credit keeps zero charged tax',unpaidNote?.inv_typ=='SEZWOP' && unpaidNote.val==5G && unpaidNote.itms.every{it.itm_det.iamt==0G})
     check('Source invoice identifiers are not leaked in delinked CDNUR JSON',cdnur.every{!it.containsKey('inum') && !it.containsKey('idt')})
     def firstCounts=['Gstr1CdnurRecord','Gstr1NilRecord'].collectEntries{[(it):ec.entity.find('zenith.erp.india.gstr1.'+it).condition('filingId',filing.filingId).count()]}
     def second=generate('032026')
@@ -128,6 +130,32 @@ rejected('Ambiguous unregistered note still blocks incomplete filing',{
     call('update#mantle.account.invoice.Invoice',[invoiceId:id,invoiceTypeEnumId:'InvoiceCreditMemo',creditDebitNoteType:'CREDIT'])
     ec.service.sync().name('update#mantle.account.invoice.Invoice').parameters([invoiceId:id,statusId:'InvoiceFinalized']).disableAuthz().call()
     ec.service.sync().name('zenith.india.Gstr1Services.generate#Gstr1Data').parameters([organizationPartyId:'TAX_QA_A',returnPeriod:'032026',financialYear:'2025-2026']).call()
+    assert ec.message.errorsString.contains('needs its original invoice'):ec.message.errorsString
+})
+rejected('Export note payment mismatch blocks incorrect CDNUR',{
+    def buyer=call('zenith.contacts.ContactServices.create#Contact',[partyTypeEnumId:'PtyOrganization',organizationName:'Disposable export note QA',regionGeoId:'27',countryGeoId:'IND']).partyId
+    def original=save(data(buyer,'27',100G,['export-paid':true])+[export:true])
+    def id=call('zenith.sales.SalesInvoiceServices.create#CreditNote',[originalInvoiceId:original,reason:'Disposable mismatch',items:[[itemDescription:'Disposable line',quantity:1,unitAmount:10,taxCategoryId:'GST_18']]]).invoiceId
+    call('update#mantle.account.invoice.Invoice',[invoiceId:id,invoiceDate:java.sql.Timestamp.valueOf('2026-03-15 12:00:00'),isWithPayment:'N'])
+    ec.service.sync().name('update#mantle.account.invoice.Invoice').parameters([invoiceId:id,statusId:'InvoiceFinalized']).disableAuthz().call()
+    ec.service.sync().name('zenith.india.Gstr1Services.generate#Gstr1Data').parameters([organizationPartyId:'TAX_QA_A',returnPeriod:'032026']).call()
+    assert ec.message.errorsString.contains('payment treatment does not match'):ec.message.errorsString
+})
+rejected('Note against an unissued original blocks incomplete filing',{
+    def buyer=call('zenith.contacts.ContactServices.create#Contact',[partyTypeEnumId:'PtyOrganization',organizationName:'Disposable original draft QA',regionGeoId:'27',countryGeoId:'IND']).partyId
+    def original=save(data(buyer,'27',100G),'save')
+    def id=call('zenith.sales.SalesInvoiceServices.create#CreditNote',[originalInvoiceId:original,reason:'Disposable draft original',items:[[itemDescription:'Disposable line',quantity:1,unitAmount:10,taxCategoryId:'GST_18']]]).invoiceId
+    call('update#mantle.account.invoice.Invoice',[invoiceId:id,invoiceDate:java.sql.Timestamp.valueOf('2026-03-15 12:00:00')])
+    ec.service.sync().name('update#mantle.account.invoice.Invoice').parameters([invoiceId:id,statusId:'InvoiceFinalized']).disableAuthz().call()
+    ec.service.sync().name('zenith.india.Gstr1Services.generate#Gstr1Data').parameters([organizationPartyId:'TAX_QA_A',returnPeriod:'032026']).call()
+    assert ec.message.errorsString.contains('issued sales invoice'):ec.message.errorsString
+})
+rejected('Foreign original cannot determine note reporting',{
+    def id=save(data(ownBuyer,'33',10G),'save')
+    call('update#mantle.account.invoice.Invoice',[invoiceId:id,invoiceTypeEnumId:'InvoiceCreditMemo',originalInvoiceId:'TAX_QA_INV_FOREIGN',creditDebitNoteType:'CREDIT',buyerGstin:''])
+    ec.service.sync().name('update#mantle.account.invoice.Invoice').parameters([invoiceId:id,statusId:'InvoiceFinalized']).disableAuthz().call()
+    ec.service.sync().name('zenith.india.Gstr1Services.generate#Gstr1Data').parameters([organizationPartyId:'TAX_QA_A',returnPeriod:'032026']).call()
+    assert ec.message.errorsString.contains('outside this organization/customer'):ec.message.errorsString
 })
 ec.context.gstr1SezNilNotesResult=[passed:true,checks:checks]
 println('GSTR1_SEZ_NIL_NOTES '+JsonOutput.toJson(ec.context.gstr1SezNilNotesResult))
