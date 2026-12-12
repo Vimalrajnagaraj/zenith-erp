@@ -33,6 +33,10 @@ try {
     // Same report-supplied test GSTIN as the identity regression; never a live customer.
     registeredBuyer=ec.entity.find('mantle.party.Party').condition('partyId','TAX_QA_G1_REG').one()?.partyId ?: call('zenith.contacts.ContactServices.create#Contact',[partyTypeEnumId:'PtyOrganization',organizationName:'Disposable SEZ QA',gstin:'33AAAPL1234C1Z5',gstRegistrationType:'SEZ']).partyId
     unregisteredBuyer=ec.entity.find('mantle.party.Party').condition('partyId','TAX_QA_G1_UNREG').one()?.partyId ?: call('zenith.contacts.ContactServices.create#Contact',[partyTypeEnumId:'PtyOrganization',organizationName:'Disposable unregistered QA',regionGeoId:'27',countryGeoId:'IND']).partyId
+    def ordinary=save(data(unregisteredBuyer,'27',100G,[:],['Taxable'],'2026-06-15'))
+    def ordinaryReturn=call('zenith.india.Gstr1Services.generate#Gstr1Data',[organizationPartyId:'TAX_QA_A',returnPeriod:'062026'])
+    def ordinaryJson=payload(ordinaryReturn.filingId)
+    check('Ordinary return retains existing sections without empty additions',ordinaryJson.b2cs && !ordinaryJson.containsKey('nil') && !ordinaryJson.containsKey('cdnur'))
     def sezPaid=save(data(registeredBuyer,'33',100G,['sez-supply':true,'export-paid':true,'place-supply':'29']))
     check('SEZ with payment uses IGST even for same-state POS',invoice(sezPaid).totalIgst==18G && invoice(sezPaid).totalCgst==0G && invoice(sezPaid).invoiceTotal==118G)
     def sezUnpaid=save(data(registeredBuyer,'33',100G,['sez-supply':true,'export-paid':false]))
